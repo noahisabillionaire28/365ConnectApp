@@ -37,7 +37,8 @@ import { TemplateNameSheet } from '@/components/TemplateNameSheet';
 import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { useMyMatch } from '@/hooks/useMatch';
 import { useAuth } from '@/contexts/AuthContext';
-import { useMyTimeEntry } from '@/hooks/useTimeEntry';
+import { useMyTimeEntry, useClockActions } from '@/hooks/useTimeEntry';
+import { InShiftHero } from '@/components/shift/InShiftHero';
 import { TimesheetCard } from '@/components/TimesheetCard';
 import { useExistingReview } from '@/hooks/useReviews';
 import { useShiftApplicants } from '@/hooks/useShiftApplicants';
@@ -170,6 +171,10 @@ export function ShiftDetailScreen() {
   const [savingDressCode, setSavingDressCode] = useState(false);
   // The worker's own timesheet for this shift (null until they clock in).
   const { entry: myEntry } = useMyTimeEntry(id);
+  // Clock in / break / clock out right from this page (same actions as Home).
+  const clock = useClockActions(id);
+  const [clockError, setClockError] = useState<string | null>(null);
+  const [confirmClockOut, setConfirmClockOut] = useState(false);
   // Has this worker already rated the poster for this shift?
   const isWorkerForHooks = profile.role === 'worker';
   const { existing: myReview } = useExistingReview(id, user?.id, isWorkerForHooks ? shift?.clientId : undefined);
@@ -298,14 +303,13 @@ export function ShiftDetailScreen() {
   const shiftCoords = venueCoords ?? { lat: shift.lat, lng: shift.lng };
   const distanceFromShift = haversineMiles(myCoords.lat, myCoords.lng, shiftCoords.lat, shiftCoords.lng);
   const distanceMilesLabel = Math.round(distanceFromShift * 10) / 10;
-  const withinClockInRange = distanceFromShift <= 1;
   // Clock-in time window: opens 10 minutes before the shift's start (call
   // time), so workers can't clock in days early; stays open until the end.
   const startMs      = shift.startTimeISO ? Date.parse(shift.startTimeISO) : NaN;
   const clockOpensMs = Number.isFinite(startMs) ? startMs - CLOCK_IN_OPENS_BEFORE_MS : NaN;
   const clockOpen    = !Number.isFinite(clockOpensMs) || Date.now() >= clockOpensMs;
   const clockOpensLabel = Number.isFinite(clockOpensMs)
-    ? new Date(clockOpensMs).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    ? formatTime(new Date(clockOpensMs).toISOString(), shift.timezone)
     : '';
   // The button is gated by TIME only. Distance is checked with live GPS on the
   // clock-in screen itself — the stored profile location used here can be
@@ -317,6 +321,10 @@ export function ShiftDetailScreen() {
     Number.isFinite(endMs) && Date.now() > endMs ? 'ended'
     : Number.isFinite(startMs) && Date.now() >= startMs ? 'in_progress'
     : 'upcoming';
+  // On the day, a booked worker's page turns into the shift itself: the map
+  // with the clock-in zone, the running clock, and clock / break buttons.
+  const onClock = !!myEntry?.clock_in && !myEntry.clock_out;
+  const onBreak = onClock && !!myEntry?.break_started_at;
 
   // Real CTA states, per applications.status + time_entries completion:
   //   no row → apply | pending → Pending Approval | declined → Not Selected
@@ -356,10 +364,17 @@ export function ShiftDetailScreen() {
       ? 'claim'
       : 'apply';
   const joiningWaitlist = applying;
+  const dayOfMode = isWorker && !isOwner && applicationStatus === 'accepted' && shift.status !== 'cancelled'
+    && lifecycle !== 'ended' && !hasCompleted && (onClock || isDayOfWindow(shift.startTimeISO, shift.endTimeISO));
+  async function clockAct(fn: () => Promise<unknown>, done: string) {
+    setClockError(null);
+    try { await fn(); showToast(done); }
+    catch (e) { setClockError(e instanceof Error ? e.message : 'Something went wrong. Try again.'); }
+  }
 
   // Day-of pills ("On my way" / "Running late") for a booked worker once the
   // shift is within 12 hours or in progress.
-  const showArrivalPills = ctaState === 'clock-in' && !!applicationId
+  const showArrivalPills = ctaState === 'clock-in' && !!applicationId && !onClock
     && isDayOfWindow(shift.startTimeISO, shift.endTimeISO);
 
   // Swap state for the booked worker (only before the shift starts).
@@ -480,7 +495,7 @@ export function ShiftDetailScreen() {
   function handleCta() {
     if (ctaState === 'apply' || ctaState === 'full') handleApply();
     if (ctaState === 'claim') void handleClaim();
-    if (ctaState === 'clock-in' && canClockIn) navigate(`/clock/${shiftId}`);
+    if (ctaState === 'clock-in' && canClockIn) void clockAct(clock.clockIn, 'Clocked in. Your time is running.');
   }
 
   async function handleSaveDressCode() {
@@ -657,6 +672,12 @@ export function ShiftDetailScreen() {
           up to ~160px tall in the clock-in / standby states); owners get none. */}
       <div className={`flex-1 overflow-y-auto ${profile.role === 'worker' && !isOwner ? workerBarPad : 'pb-8'}`}>
 
+        {dayOfMode ? (
+          <InShiftHero venue={shiftCoords} title={shiftHeadline(shift)} timezone={shift.timezone}
+            startISO={shift.startTimeISO} endISO={shift.endTimeISO} payRate={shift.payRate} payPeriod={shift.payPeriod}
+            entry={onClock ? myEntry! : null} clockOpensMs={clockOpensMs}
+            onBack={() => { if (window.history.length > 1) window.history.back(); else navigate('/home'); }} />
+        ) : (<>
         {/* Hero photo */}
         <div className="relative w-full h-[calc(env(safe-area-inset-top)+300px)] flex-shrink-0 overflow-hidden">
           <img src={shift.coverImage} alt={`${shiftHeadline(shift)} at ${shift.companyName}`}
@@ -681,6 +702,7 @@ export function ShiftDetailScreen() {
             <Share2 size={18} aria-hidden className="text-white" />
           </button>
         </div>
+        </>)}
 
         {/* Ended / cancelled notice — past shifts stay viewable, but nobody
             should mistake them for something they can still act on. */}
@@ -708,6 +730,51 @@ export function ShiftDetailScreen() {
           </div>
         )}
 
+        {dayOfMode && (
+          <div className="px-5 pt-9" data-testid="in-shift-info">
+            <div className="flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[#0A1628] text-white text-[14px] font-semibold">
+                Confirmed <CheckCircle2 size={15} aria-hidden />
+              </span>
+              <button type="button" disabled={!shift.clientUsername}
+                onClick={() => shift.clientUsername && navigate(`/worker/${shift.clientUsername}`)}
+                className="flex items-center gap-2.5 min-w-0">
+                <span className="text-[#4B5563] text-[15px] truncate">{shift.companyName}</span>
+                <ClientLogo name={shift.companyName} src={shift.clientPhotoUrl} size={36} shape="tile" />
+              </button>
+            </div>
+            <h1 className="text-[#111827] font-bold text-[26px] leading-tight break-words mt-5">{shiftHeadline(shift)}</h1>
+            {(shift.eventType || shift.jobType) && (
+              <p className="text-[#6B7280] text-[17px] mt-1">{[shift.jobType, shift.eventType].filter(Boolean).join(' · ')}</p>
+            )}
+            <div className="mt-4 divide-y divide-[#E5E7EB] border-y border-[#E5E7EB]">
+              <div className="flex items-center justify-between gap-3 py-3.5">
+                <span className="text-[#4B5563] text-[13px] font-bold uppercase tracking-[0.12em]">Date</span>
+                <span className="text-[#111827] text-[16px] text-right">{shift.date}</span>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-3.5">
+                <span className="text-[#4B5563] text-[13px] font-bold uppercase tracking-[0.12em]">Call time</span>
+                <span className="text-[#111827] text-[16px] text-right">{shift.startTime} to {shift.endTime}</span>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-3.5">
+                <span className="text-[#4B5563] text-[13px] font-bold uppercase tracking-[0.12em]">Pay</span>
+                <span className="text-[#111827] text-[16px] text-right">${shift.payRate}/{shift.payPeriod}</span>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 py-4 border-b border-[#E5E7EB]">
+              <button type="button" onClick={() => navigate(`/shift/${shiftId}/updates`)} data-testid="btn-in-shift-updates"
+                className="h-12 rounded-full border border-[#111827] text-[#111827] text-[16px] font-semibold flex items-center justify-center gap-2">
+                <MessageSquareText size={17} aria-hidden /> Updates
+              </button>
+              <button type="button" onClick={() => void handleShiftChat()} disabled={openingChat}
+                className="h-12 rounded-full border border-[#111827] text-[#111827] text-[16px] font-semibold flex items-center justify-center gap-2 disabled:opacity-60">
+                <MessagesSquare size={17} aria-hidden /> {openingChat ? 'Opening…' : 'Shift chat'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!dayOfMode && (<>
         {/* Shift name — the poster's own title for this shift */}
         <div className="px-5 pt-5">
           <h1 className="text-black font-bold text-[24px] leading-tight break-words">{shiftHeadline(shift)}</h1>
@@ -849,6 +916,7 @@ export function ShiftDetailScreen() {
           <StatTile icon={<Clock size={14} aria-hidden className="text-[#6B7280]" />} label="Time" value={shift.startTime} sub={`Ends ${shift.endTime}`} />
           <StatTile icon={<Timer size={14} aria-hidden className="text-[#0A1628]" />} label="Duration" value={duration} accent />
         </div>
+        </>)}
 
         {/* Part of a recurring series — the owner can jump between the dates */}
         {isOwner && shift.seriesId && (
@@ -1063,7 +1131,7 @@ export function ShiftDetailScreen() {
         )}
 
         {/* What this shift pays in total — the number a worker actually decides on */}
-        {isWorker && shift.payRate > 0 && !myEntry?.clock_out && (() => {
+        {isWorker && !dayOfMode && shift.payRate > 0 && !myEntry?.clock_out && (() => {
           const hrs = calcDurationHours(shift.startTime, shift.endTime);
           const total = shift.payPeriod === 'hr' ? shift.payRate * hrs : shift.payRate;
           if (!(total > 0)) return null;
@@ -1117,6 +1185,7 @@ export function ShiftDetailScreen() {
         })()}
 
         {/* Spots remaining */}
+        {!dayOfMode && (
         <div className="px-5 pb-6">
           <div className="flex items-center justify-between mb-3">
             <SectionHeading>Spots remaining</SectionHeading>
@@ -1140,6 +1209,7 @@ export function ShiftDetailScreen() {
             </p>
           )}
         </div>
+        )}
 
         {/* Cost breakdown — owner-only: hourly shifts multiply by the hours,
             day / event rates are a flat amount per worker */}
@@ -1287,7 +1357,7 @@ export function ShiftDetailScreen() {
         />
 
         {/* Shift chat + Updates — owner and booked workers */}
-        {(canManage || applicationStatus === 'accepted') && (
+        {(canManage || applicationStatus === 'accepted') && !dayOfMode && (
           <div className="px-5 pt-2">
             <button type="button" onClick={() => void handleShiftChat()} disabled={openingChat}
               className="w-full h-[46px] rounded-[8px] bg-[#0A1628] text-white font-bold text-[14px] flex items-center justify-center gap-2 disabled:opacity-60">
@@ -1296,7 +1366,7 @@ export function ShiftDetailScreen() {
             </button>
           </div>
         )}
-        {(canManage || applicationStatus === 'accepted' || applicationStatus === 'standby') && (
+        {(canManage || applicationStatus === 'accepted' || applicationStatus === 'standby') && !dayOfMode && (
           <div className="px-5 pt-2">
             <button type="button" onClick={() => navigate(`/shift/${shiftId}/updates`)}
               className="w-full h-[46px] rounded-[8px] border border-[#E5E7EB] text-[#0A1628] font-bold text-[14px] flex items-center justify-center gap-2">
@@ -1516,19 +1586,36 @@ export function ShiftDetailScreen() {
             className="mb-2.5 justify-center" />
         )}
 
-        {ctaState === 'clock-in' && (
+        {ctaState === 'clock-in' && onClock && (
+          <div className="grid grid-cols-2 gap-3" data-testid="in-shift-actions">
+            <button type="button" onClick={() => setConfirmClockOut(true)} disabled={!!clock.busy} data-testid="btn-shift-clock-out"
+              className="h-[52px] rounded-full bg-[#B91C1C] text-white text-[17px] font-bold active:scale-[0.98] transition-transform disabled:opacity-60">
+              {clock.busy === 'out' ? 'Clocking out…' : 'Clock out'}
+            </button>
+            <button type="button" disabled={!!clock.busy} data-testid="btn-shift-break"
+              onClick={() => void clockAct(onBreak ? () => clock.endBreak(myEntry!.id) : () => clock.startBreak(myEntry!.id),
+                onBreak ? 'Break ended. Welcome back.' : 'Break started. Your shift time is paused.')}
+              className="h-[52px] rounded-full border border-[#111827] bg-white text-[#111827] text-[17px] font-bold active:scale-[0.98] transition-transform disabled:opacity-60">
+              {clock.busy === 'break' ? 'Saving…' : onBreak ? 'End break' : 'Start break'}
+            </button>
+          </div>
+        )}
+        {clockError && (
+          <p role="alert" className="mt-2 rounded-[12px] bg-[#FEF2F2] px-4 py-2.5 text-[#B91C1C] text-[13px]">{clockError}</p>
+        )}
+
+        {ctaState === 'clock-in' && !onClock && (
           <motion.button type="button" whileTap={{ scale: 0.97 }} onClick={handleCta}
-            disabled={!canClockIn}
-            aria-label={canClockIn ? 'Clock in to your shift'
-              : !clockOpen ? `Clock in opens at ${clockOpensLabel}` : 'Clock in unavailable — you must be within 1 mile'}
-            className={`w-full h-[52px] rounded-[8px] font-bold text-[16px] tracking-wide flex items-center justify-center gap-2.5 ${
+            disabled={!canClockIn || !!clock.busy} data-testid="btn-shift-clock-in"
+            aria-label={canClockIn ? 'Clock in to your shift' : `Clock in opens at ${clockOpensLabel}`}
+            className={`w-full h-[52px] ${dayOfMode ? 'rounded-full' : 'rounded-[8px]'} font-bold text-[16px] tracking-wide flex items-center justify-center gap-2.5 ${
               canClockIn ? 'bg-[#0A1628] text-white' : 'bg-[#F3F4F6] text-[#4B5563] cursor-not-allowed'
             }`}>
             <motion.div animate={canClockIn ? { scale: [1, 1.2, 1] } : {}} transition={{ repeat: Infinity, duration: 1.6 }}>
               <AlarmClock size={20} aria-hidden />
             </motion.div>
             {!clockOpen ? `Clock in opens at ${clockOpensLabel}`
-              : withinClockInRange ? 'Clock in' : 'Get within 1 mi to clock in'}
+              : clock.busy === 'in' ? 'Checking your location…' : 'Clock in'}
           </motion.button>
         )}
 
@@ -1606,6 +1693,12 @@ export function ShiftDetailScreen() {
         )}
       </div>
       )}
+
+      <ConfirmSheet open={confirmClockOut} title="Clock out now?"
+        body={<>Your timesheet goes to <b>{shift.companyName || 'the organizer'}</b> for approval. You can't clock back in to this shift.</>}
+        confirmLabel="Clock out" tone="danger" busy={clock.busy === 'out'}
+        onCancel={() => setConfirmClockOut(false)}
+        onConfirm={() => { setConfirmClockOut(false); void clockAct(() => clock.clockOut(myEntry!.id), 'Clocked out. Check your timesheet below.'); }} />
 
       {/* Call-out sheet — booked worker, before the shift starts */}
       <CallOutSheet

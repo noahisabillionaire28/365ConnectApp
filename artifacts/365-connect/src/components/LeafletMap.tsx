@@ -8,7 +8,7 @@
  */
 import 'leaflet/dist/leaflet.css';
 import { useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Circle, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { logoPinUrl, logoPinSize, userDotHtml, USER_DOT_SIZE, LOGO_PIN_TIP_INSET } from '@/lib/mapStyles';
 import { usePrefersDark } from '@/hooks/usePrefersDark';
@@ -21,6 +21,9 @@ const TILE_URL_DARK = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}
 const TILE_SUBDOMAINS = 'abcd';
 const TILE_ATTR = '&copy; OpenStreetMap &copy; CARTO';
 const TILE_MAX_ZOOM = 20;
+/** Geofence zone: the app's blue, translucent so streets stay readable. */
+const CIRCLE_STROKE = '#2563EB';
+const CIRCLE_FILL = '#3B82F6';
 
 export type MapMarker = {
   id: string;
@@ -107,6 +110,7 @@ export function LeafletMap({
   recenter = false,
   style,
   ariaLabel,
+  circle,
 }: {
   center: { lat: number; lng: number };
   zoom?: number;
@@ -117,6 +121,7 @@ export function LeafletMap({
   recenter?: boolean;
   style?: React.CSSProperties;
   ariaLabel?: string;
+  circle?: { lat: number; lng: number; radiusMeters: number };
 }) {
   const prefersDark = usePrefersDark();
   // Leaflet stacks its panes and controls at z-index 400–1000, which would
@@ -141,6 +146,10 @@ export function LeafletMap({
       <TileLayer key={prefersDark ? 'dark' : 'light'} url={prefersDark ? TILE_URL_DARK : TILE_URL} subdomains={TILE_SUBDOMAINS} attribution={TILE_ATTR} maxZoom={TILE_MAX_ZOOM} />
       <InvalidateSize />
       {recenter && <Recenter lat={center.lat} lng={center.lng} zoom={zoom} />}
+      {circle && (
+        <Circle center={[circle.lat, circle.lng]} radius={circle.radiusMeters} interactive={false}
+          pathOptions={{ color: CIRCLE_STROKE, weight: 2, fillColor: CIRCLE_FILL, fillOpacity: 0.16 }} />
+      )}
       {markers.map((m) => (
         <Marker
           key={m.id}

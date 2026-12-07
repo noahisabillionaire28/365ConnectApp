@@ -20,7 +20,11 @@ export type AppMapProps = {
   recenter?: boolean;
   style?: React.CSSProperties;
   ariaLabel?: string;
+  /** A translucent zone drawn around a point, e.g. the clock-in geofence. */
+  circle?: MapCircle;
 };
+
+export type MapCircle = { lat: number; lng: number; radiusMeters: number };
 
 type Engine = 'apple' | 'fallback' | 'pending';
 

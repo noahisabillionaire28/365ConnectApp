@@ -48,7 +48,7 @@ function spanForZoom(zoom: number, lat: number, widthPx: number, heightPx: numbe
 }
 
 export function AppleMap({
-  center, zoom = 13, markers = [], onMarkerClick, interactive = true, recenter = false, style, ariaLabel,
+  center, zoom = 13, markers = [], onMarkerClick, interactive = true, recenter = false, style, ariaLabel, circle,
 }: {
   center: { lat: number; lng: number };
   zoom?: number;
@@ -58,6 +58,7 @@ export function AppleMap({
   recenter?: boolean;
   style?: React.CSSProperties;
   ariaLabel?: string;
+  circle?: { lat: number; lng: number; radiusMeters: number };
 }) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<any>(null);
@@ -159,6 +160,20 @@ export function AppleMap({
     annotationsRef.current = next;
     if (next.length) map.addAnnotations(next);
   }, [markers]);
+
+  // Geofence zone.
+  const circleRef = useRef<any>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    const mk = window.mapkit;
+    if (!map || !mk) return;
+    if (circleRef.current) { try { map.removeOverlay(circleRef.current); } catch { /* noop */ } circleRef.current = null; }
+    if (!circle) return;
+    const style = new mk.Style({ strokeColor: '#2563EB', strokeOpacity: 0.9, lineWidth: 2, fillColor: '#3B82F6', fillOpacity: 0.16 });
+    const overlay = new mk.CircleOverlay(new mk.Coordinate(circle.lat, circle.lng), circle.radiusMeters, { style, enabled: false });
+    circleRef.current = overlay;
+    map.addOverlay(overlay);
+  }, [circle?.lat, circle?.lng, circle?.radiusMeters]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div
