@@ -8,6 +8,7 @@
  *    role there would otherwise rewrite an existing account.
  */
 import { useEffect, useState } from 'react';
+import { BrandLoader } from '@/components/BrandLoader';
 import { useLocation } from 'wouter';
 import { WifiOff } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -77,10 +78,7 @@ export function SplashScreen() {
   if (loading || (user && checking)) {
     return (
       <div className="min-h-[100dvh] flex items-center justify-center bg-white">
-        <div
-          className="w-8 h-8 rounded-full border-[2.5px] border-t-transparent animate-spin"
-          style={{ borderColor: `${NAVY} transparent ${NAVY} ${NAVY}` }}
-        />
+        <BrandLoader />
       </div>
     );
   }

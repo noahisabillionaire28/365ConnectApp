@@ -17,7 +17,7 @@ function RouteFallback() {
   }, []);
   return (
     <div className="min-h-[100dvh] bg-white flex items-center justify-center" aria-busy="true" aria-label="Loading">
-      {slow && <div className="w-7 h-7 rounded-full border-2 border-[#E5E7EB] border-t-[#0A1628] animate-spin" />}
+      {slow && <BrandLoader />}
     </div>
   );
 }
@@ -28,6 +28,8 @@ import { restoreQueryCache, startQueryCachePersistence } from '@/lib/queryPersis
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
+import { BrandLoader } from '@/components/BrandLoader';
+import { useViewLocation, useViewSearch } from '@/lib/viewTransitions';
 import { Route, Switch, Redirect, Router as WouterRouter, useLocation } from 'wouter';
 
 import { AuthProvider } from '@/contexts/AuthContext';
@@ -335,7 +337,7 @@ function AppShell() {
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <WouterRouter base={basePath}>
+      <WouterRouter base={basePath} hook={useViewLocation} searchHook={useViewSearch}>
         <AppShell />
       </WouterRouter>
       <Toaster />

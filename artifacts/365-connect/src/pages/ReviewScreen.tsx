@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { BrandLoader } from '@/components/BrandLoader';
 import { personName } from '@/lib/person';
 import { useParams, useLocation } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
@@ -107,7 +108,7 @@ export function ReviewScreen() {
   if (isLoading) {
     return (
       <div className="min-h-[100dvh] bg-white flex items-center justify-center">
-        <div className="w-8 h-8 rounded-full border-2 border-[#E5E7EB] border-t-[#0A1628] animate-spin" role="status" aria-label="Loading review" />
+        <BrandLoader label="Loading review" />
       </div>
     );
   }

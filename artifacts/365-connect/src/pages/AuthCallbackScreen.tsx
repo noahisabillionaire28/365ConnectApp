@@ -15,6 +15,7 @@
  *   - error              → shown inline
  */
 import { useEffect, useRef, useState } from 'react';
+import { BrandLoader } from '@/components/BrandLoader';
 import { useLocation } from 'wouter';
 import { AlertCircle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -108,10 +109,7 @@ export function AuthCallbackScreen() {
         </div>
       ) : (
         <>
-          <div
-            className="w-10 h-10 rounded-full border-[2.5px] border-t-transparent animate-spin"
-            style={{ borderColor: `${NAVY} transparent ${NAVY} ${NAVY}` }}
-          />
+          <BrandLoader label="Signing you in" />
           <p className="text-[13px] mt-5 font-medium" style={{ color: '#6B7280' }}>Signing you in…</p>
         </>
       )}

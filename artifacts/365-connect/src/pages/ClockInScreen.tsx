@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { BrandLoader } from '@/components/BrandLoader';
 import { ClientLogo } from '@/components/jobs/JobCard';
 import { useParams, useLocation } from 'wouter';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -661,8 +662,7 @@ export function ClockInScreen() {
   if (isLoading) {
     return (
       <div className="min-h-[100dvh] bg-white flex items-center justify-center">
-        <div className="w-8 h-8 rounded-full border-2 border-[#E5E7EB] border-t-[#0A1628] animate-spin"
-          role="status" aria-label="Loading shift" />
+        <BrandLoader label="Loading shift" />
       </div>
     );
   }
