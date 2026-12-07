@@ -260,16 +260,32 @@ export function useTimeEntry(shiftId: string | undefined) {
   return { entry, isLoading, clockIn, startOrResume, startBreak, stopBreak, clockOut, completeEntry, refetch: load };
 }
 
+/**
+ * The latest fix from a screen that is already following the device (the
+ * in-shift map). Clock-in reuses it when it is fresh: asking for a second,
+ * brand-new fix while a watch is running can stall on some devices.
+ */
+let lastFix: { lat: number; lng: number; at: number } | null = null;
+export function rememberFix(lat: number, lng: number) { lastFix = { lat, lng, at: Date.now() }; }
+
 /** The device's current position, or a reason it could not be read. */
 export function currentPosition(): Promise<{ lat: number; lng: number }> {
+  const fresh = (ms: number) => (lastFix && Date.now() - lastFix.at <= ms ? { lat: lastFix.lat, lng: lastFix.lng } : null);
   return new Promise((resolve, reject) => {
+    const recent = fresh(20_000);
+    if (recent) { resolve(recent); return; }
     if (!navigator.geolocation) { reject(new Error('This device cannot share its location.')); return; }
     navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
-      (err) => reject(new Error(err.code === err.PERMISSION_DENIED
-        ? 'Location is off for 365 Connect. Turn it on in Settings to clock in.'
-        : "We couldn't get your location. Try again outdoors or near a window.")),
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 },
+      (p) => { rememberFix(p.coords.latitude, p.coords.longitude); resolve({ lat: p.coords.latitude, lng: p.coords.longitude }); },
+      (err) => {
+        // A fix from the last two minutes still beats failing the clock-in.
+        const older = err.code !== err.PERMISSION_DENIED ? fresh(120_000) : null;
+        if (older) { resolve(older); return; }
+        reject(new Error(err.code === err.PERMISSION_DENIED
+          ? 'Location is off for 365 Connect. Turn it on in Settings to clock in.'
+          : "We couldn't get your location. Try again outdoors or near a window."));
+      },
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 10_000 },
     );
   });
 }
