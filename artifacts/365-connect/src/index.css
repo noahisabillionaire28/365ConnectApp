@@ -262,3 +262,40 @@ body:has([aria-modal="true"]) [data-testid="storage-notice"] {
   .legal-body a { color: inherit; text-decoration: none; }
   .legal-body h2, .legal-body h3 { break-after: avoid; }
 }
+
+/* ── Screen transitions (see lib/viewTransitions.ts) ───────────────────────
+   The old screen's snapshot and the new screen animate together, the way
+   iOS moves between screens. Only runs while <html data-nav> is set. */
+:root[data-nav]::view-transition-old(root),
+:root[data-nav]::view-transition-new(root) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  animation-fill-mode: both;
+  mix-blend-mode: normal;
+}
+/* Deeper: the new screen pushes in from the right over the old one. */
+:root[data-nav="push"]::view-transition-old(root) { animation-name: vt-shift-left; }
+:root[data-nav="push"]::view-transition-new(root) { animation-name: vt-in-from-right; box-shadow: -10px 0 30px rgba(10, 22, 40, 0.14); }
+/* Back: the top screen slides off to the right, the one beneath slides back. */
+:root[data-nav="pop"]::view-transition-old(root) { animation-name: vt-out-to-right; z-index: 2; box-shadow: -10px 0 30px rgba(10, 22, 40, 0.14); }
+:root[data-nav="pop"]::view-transition-new(root) { animation-name: vt-shift-back; z-index: 1; }
+/* A flow opens like a sheet from the bottom… */
+:root[data-nav="modal-open"]::view-transition-old(root) { animation-name: vt-hold-dim; }
+:root[data-nav="modal-open"]::view-transition-new(root) { animation-name: vt-in-from-bottom; border-radius: 14px 14px 0 0; }
+/* …and slides back down when it closes. */
+:root[data-nav="modal-close"]::view-transition-old(root) { animation-name: vt-out-to-bottom; z-index: 2; }
+:root[data-nav="modal-close"]::view-transition-new(root) { animation-name: vt-undim; z-index: 1; }
+
+@keyframes vt-in-from-right   { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes vt-shift-left      { to { transform: translateX(-28%); filter: brightness(0.94); } }
+@keyframes vt-out-to-right    { to { transform: translateX(100%); } }
+@keyframes vt-shift-back      { from { transform: translateX(-28%); filter: brightness(0.94); } to { transform: none; filter: none; } }
+@keyframes vt-in-from-bottom  { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes vt-out-to-bottom   { to { transform: translateY(100%); } }
+@keyframes vt-hold-dim        { to { filter: brightness(0.9); } }
+@keyframes vt-undim           { from { filter: brightness(0.9); } to { filter: none; } }
+
+/* Branded loader: the app tile with an arc circling it. */
+@keyframes brand-arc { to { transform: rotate(360deg); } }
+.brand-arc { animation: brand-arc 0.9s linear infinite; transform-origin: 50% 50%; }
+@media (prefers-reduced-motion: reduce) { .brand-arc { animation-duration: 2.4s; } }
