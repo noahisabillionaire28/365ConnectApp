@@ -14,6 +14,7 @@ import { supabase } from '@/lib/supabase';
 import { authRedirectUrl, isNative } from '@/lib/native';
 import { apiClient } from '@/lib/api';
 import { recordLegalAcceptance } from '@/hooks/useLegal';
+import { useQueryClient } from '@tanstack/react-query';
 import { LegalSheet, legalHref } from '@/components/LegalDocument';
 import type { LegalDocumentId } from '@/legal/config';
 
@@ -62,6 +63,7 @@ function LegalLink({ doc, onOpenSheet, children }: {
 
 export function SignUpScreen() {
   const [, navigate] = useLocation();
+  const queryClient = useQueryClient();
 
   const [email,    setEmail]    = useState('');
   const [password, setPassword] = useState('');
@@ -89,7 +91,7 @@ export function SignUpScreen() {
     await apiClient(userId).post('/users', { id: userId }).catch(() => {}); // ignore if already exists
     // The checkbox above was ticked: record the acceptance now that the row
     // exists. If this fails the in-app gate asks again on first launch.
-    await recordLegalAcceptance(userId).catch(() => {});
+    await recordLegalAcceptance(userId, queryClient).catch(() => {});
     setSignupState('done');
     setTimeout(() => navigate('/role-select'), 600);
   }
