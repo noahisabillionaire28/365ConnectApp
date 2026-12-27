@@ -2,7 +2,7 @@
  * Legal documents: current versions (public), the signed-in user's acceptance
  * status, and the accept mutation. Query keys live under ['legal', ...].
  */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { apiClient } from '@/lib/api';
 import { LEGAL, type LegalDocumentId } from '@/legal/config';
@@ -93,7 +93,14 @@ export function useAcceptLegal() {
   });
 }
 
-/** Fire-and-forget acceptance right after sign-up (the row must already exist). */
-export async function recordLegalAcceptance(userId: string): Promise<void> {
-  await apiClient(userId).post('/legal/accept', { documents: ['terms', 'privacy'] });
+/**
+ * Record the sign-up checkbox's acceptance (the row must already exist) and
+ * update the cached status with the server's answer. The gate's status query
+ * starts the moment the session exists, a beat before this lands; without the
+ * update it would keep the stale "not accepted" and ask a brand-new user to
+ * agree a second time.
+ */
+export async function recordLegalAcceptance(userId: string, qc?: QueryClient): Promise<void> {
+  const res = await apiClient(userId).post<StatusResponse>('/legal/accept', { documents: ['terms', 'privacy'] });
+  if (qc && res) qc.setQueryData(legalKeys.status(userId), toStatus(res));
 }
