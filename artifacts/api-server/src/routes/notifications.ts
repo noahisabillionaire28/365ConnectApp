@@ -198,13 +198,17 @@ export async function createNotification(params: {
       .select()
       .maybeSingle();
     if (error) throw error;
+    // Push is awaited (below, alongside the email): on serverless hosting the
+    // function can be frozen as soon as the response goes out, and a push
+    // still in flight then never reaches the phone.
+    let pushJob: Promise<void> = Promise.resolve();
     if (inAppOn) {
       // Push live to the recipient if they're online…
       if (data) broadcastToUser(userId, 'new_notification', data);
       // …and to their phone if they've enabled push (no-op when unconfigured).
       const cta = emailCta(type, shiftId, postId);
       const path = url || (cta.href.startsWith(appUrl()) ? cta.href.slice(appUrl().length) : cta.href);
-      void pushToUser(userId, { title, body, url: path || '/notifications', tag: shiftId ? `shift-${shiftId}` : undefined })
+      pushJob = pushToUser(userId, { title, body, url: path || '/notifications', tag: shiftId ? `shift-${shiftId}` : undefined })
         .catch((e) => console.warn('[createNotification] push failed:', e));
     }
 
@@ -222,6 +226,7 @@ export async function createNotification(params: {
       });
       await sendEmail({ to: pref.email as string, subject: title, html, text, unsubscribeUrl: unsub });
     }
+    await pushJob;
   } catch (e) {
     // Notifications are non-critical — log but don't throw
     console.error('[createNotification] failed:', e);
