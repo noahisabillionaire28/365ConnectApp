@@ -340,12 +340,14 @@ router.patch('/:id', requireAuth, async (req, res) => {
     if (!shift) return res.status(404).json({ error: 'Shift not found' });
     const label = shift.title ? `"${shift.title}"` : 'a shift';
 
-    // An offer is only good until the shift starts (the app hides it then too).
+    // An offer is good until the shift ends (the app hides it then too): a
+    // shift already under way can still be filled last minute, e.g. after a
+    // no-show, and the worker can clock in mid-shift.
     if (shift.status === 'cancelled') return res.status(409).json({ error: 'This shift was cancelled.' });
-    const startMs = shift.start_time ? Date.parse(shift.start_time) : NaN;
-    if (Number.isFinite(startMs) && startMs < Date.now()) {
+    const endMs = shift.end_time ? Date.parse(shift.end_time) : NaN;
+    if (Number.isFinite(endMs) && endMs < Date.now()) {
       await adminDb.from('shift_requests').update({ status: 'expired' }).eq('id', reqRow.id).eq('status', 'pending');
-      return res.status(409).json({ error: 'This offer has expired — the shift has already started.' });
+      return res.status(409).json({ error: 'This offer has expired — the shift has already ended.' });
     }
 
     // Don't book into a time-overlapping shift.
