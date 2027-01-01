@@ -196,9 +196,9 @@ export function StafferSetupScreen() {
         let inferred = 1;
         if (data?.company_name) inferred = Math.max(inferred, 2);
         if (data?.photo_url) inferred = Math.max(inferred, 3);
-        // secondary_job_types is written (even as []) once step 3 is completed,
-        // so presence — not length — signals the step is done.
-        if (Array.isArray(data?.secondary_job_types)) inferred = Math.max(inferred, 4);
+        // New accounts already carry an empty list (the column's default), so
+        // the list existing says nothing about step 3; only picks do.
+        if ((data?.secondary_job_types?.length ?? 0) > 0) inferred = Math.max(inferred, 4);
 
         const stored = loadStep(user.id);
         setStep(Math.min(3, Math.max(inferred, stored)));
