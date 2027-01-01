@@ -247,8 +247,10 @@ router.post('/', requireAuth, async (req, res) => {
     cleanProfileFields(payload);
   } catch (e) { return sendError(res, e); }
 
-  const { data: existing } = await adminDb
-    .from('users').select('role, username, email').eq('id', req.userId).maybeSingle();
+  const { data: existing, error: readErr } = await adminDb
+    .from('users').select('role, role_selected_at, username, email').eq('id', req.userId).maybeSingle();
+  // Without a reliable read we can't tell whether a role was already chosen.
+  if (readErr) return res.status(503).json({ error: 'Could not load your profile. Please try again.' });
 
   // An auto-generated username (sent at role select) must never replace one
   // the user chose during setup.
@@ -261,11 +263,16 @@ router.post('/', requireAuth, async (req, res) => {
     if (email) payload.email = email;
   }
 
-  // A role is accepted only while the account has none. Role select is the
+  // A role is accepted only until one has been chosen. Role select is the
   // one place that sends it; a transient failure to read the profile used to
   // bounce an existing client back to role select, where a tap on "I'm
-  // Working" silently turned their account into a worker.
-  if (safeRole && !existing?.role) payload.role = safeRole;
+  // Working" silently turned their account into a worker. The column's
+  // 'worker' default (the row exists from sign-up) is not a choice, so the
+  // test is role_selected_at, not role.
+  if (safeRole && !existing?.role_selected_at) {
+    payload.role = safeRole;
+    payload.role_selected_at = new Date().toISOString();
+  }
 
   const { data, error } = await adminDb
     .from('users')
