@@ -96,14 +96,15 @@ export const SHIFT_REQUESTS_KEY = 'shift-requests';
 
 /**
  * An offer the worker can still act on: pending, for a shift that is still
- * open or filling, and that has not started yet (same rule as the server).
+ * open or filling, and that has not ended yet (same rule as the server). A
+ * shift already under way still takes a last-minute fill, e.g. after a no-show.
  */
-export function isLiveOffer(r: Pick<ShiftRequestRow, 'status' | 'shift_status' | 'start_time' | 'startTime'>): boolean {
+export function isLiveOffer(r: Pick<ShiftRequestRow, 'status' | 'shift_status' | 'end_time' | 'endTime'>): boolean {
   if (r.status !== 'pending') return false;
   if (r.shift_status === 'cancelled' || r.shift_status === 'completed') return false;
-  const start = r.startTime ?? r.start_time;
-  if (!start) return true;
-  const t = Date.parse(start);
+  const end = r.endTime ?? r.end_time;
+  if (!end) return true;
+  const t = Date.parse(end);
   return !Number.isFinite(t) || t > Date.now();
 }
 
